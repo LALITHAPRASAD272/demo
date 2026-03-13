@@ -7,42 +7,88 @@ pool:
 variables:
   ACR_NAME: prasadacr0232k8
   IMAGE_NAME: demo-app
+  RESOURCE_GROUP: prasad-rg
+  AKS_NAME: prasad-aks
 
 stages:
+
+# ---------------- BUILD + SONARQUBE ----------------
 
 - stage: Build
   jobs:
   - job: Build
     steps:
 
-    - task: Maven@3
-      inputs:
-        mavenPomFile: 'demo-app/pom.xml'
-        goals: 'clean package'
+    - script: |
+        cd demo-app
+        mvn clean package
+      displayName: Maven Build
 
     - script: |
-        docker build -t $(ACR_NAME).azurecr.io/$(IMAGE_NAME):latest demo-app
+        cd demo-app
+        mvn clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:4.0.0.4121:sonar \
+          -Dsonar.projectKey=demo \
+          -Dsonar.host.url=http://52.139.37.235:9000 \
+          -Dsonar.login=$(SONAR_TOKEN)
+      displayName: Build and SonarQube Scan
+
+# ---------------- DOCKER BUILD ----------------
+- stage: Docker
+  displayName: Build Docker Image
+
+  jobs:
+  - job: DockerBuild
+    steps:
+
+    - script: |
+        cd demo-app
+        docker build -t $(ACR_NAME).azurecr.io/$(IMAGE_NAME):latest .
       displayName: Build Docker Image
 
+# ---------------- TRIVY SECURITY SCAN ----------------
+
+- stage: SecurityScan
+  displayName: Container Security Scan
+
+  jobs:
+  - job: Trivy
+    steps:
+
     - script: |
-        az acr login --name $(ACR_NAME)
+        trivy image $(ACR_NAME).azurecr.io/$(IMAGE_NAME):latest
+      displayName: Trivy Image Scan
+
+# ---------------- PUSH IMAGE ----------------
+
+- stage: PushImage
+  displayName: Push Image to ACR
+
+  jobs:
+  - job: Push
+    steps:
+
+    - script: |
+        echo $(ACR_PASSWORD) | docker login $(ACR_NAME).azurecr.io -u $(ACR_USERNAME) --password-stdin
       displayName: Login to ACR
 
     - script: |
         docker push $(ACR_NAME).azurecr.io/$(IMAGE_NAME):latest
       displayName: Push Image
 
+# ---------------- DEPLOY TO AKS ----------------
 
 - stage: Deploy
+  displayName: Deploy to AKS
+
   jobs:
   - job: Deploy
     steps:
 
     - script: |
-        az aks get-credentials --resource-group prasad-rg --name prasad-aks --overwrite-existing
+        az aks get-credentials --resource-group $(RESOURCE_GROUP) --name $(AKS_NAME) --overwrite-existing
       displayName: Connect AKS
 
     - script: |
-        kubectl apply -f deployment.yaml
-        kubectl apply -f service.yaml
-      displayName: Deploy to AKS
+        kubectl apply -f demo-app/deployment.yaml
+        kubectl apply -f demo-app/service.yaml
+      displayName: Deploy Application
