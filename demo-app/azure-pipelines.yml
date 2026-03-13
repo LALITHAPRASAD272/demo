@@ -1,0 +1,48 @@
+trigger:
+- main
+
+pool:
+  name: SelfHostedPool
+
+variables:
+  ACR_NAME: prasadacr0232k8
+  IMAGE_NAME: demo-app
+
+stages:
+
+- stage: Build
+  jobs:
+  - job: Build
+    steps:
+
+    - task: Maven@3
+      inputs:
+        mavenPomFile: 'pom.xml'
+        goals: 'clean package'
+
+    - script: |
+        docker build -t $(ACR_NAME).azurecr.io/$(IMAGE_NAME):latest .
+      displayName: Build Docker Image
+
+    - script: |
+        az acr login --name $(ACR_NAME)
+      displayName: Login to ACR
+
+    - script: |
+        docker push $(ACR_NAME).azurecr.io/$(IMAGE_NAME):latest
+      displayName: Push Image
+
+
+- stage: Deploy
+  jobs:
+  - job: Deploy
+    steps:
+
+    - script: |
+        az aks get-credentials --resource-group prasad-rg --name prasad-aks --overwrite-existing
+      displayName: Connect AKS
+
+    - script: |
+        kubectl apply -f deployment.yaml
+        kubectl apply -f service.yaml
+      displayName: Deploy to AKS
