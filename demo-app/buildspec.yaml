@@ -1,0 +1,25 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo Logging in to Docker Hub...
+      # AWS Secrets Manager nundi credentials fetch chesthundhi
+      - DOCKER_USER=$(echo $DOCKERHUB_CREDENTIALS | jq -r .username)
+      - DOCKER_PASS=$(echo $DOCKERHUB_CREDENTIALS | jq -r .password)
+      - echo $DOCKER_PASS | docker login -u $DOCKER_USER --password-stdin
+      - REPOSITORY_URI=$DOCKER_USER/demo-app
+      - IMAGE_TAG=$(echo $CODEBUILD_RESOLVED_COMMIT_ID | cut -c 1-7)
+  build:
+    commands:
+      - echo Build started on `date`
+      - echo Building the Docker image...
+      - docker build -t $REPOSITORY_URI:latest .
+      - docker tag $REPOSITORY_URI:latest $REPOSITORY_URI:$IMAGE_TAG
+  post_build:
+    commands:
+      - echo Build completed on `date`
+      - echo Pushing the Docker images to Docker Hub...
+      - docker push $REPOSITORY_URI:latest
+      - docker push $REPOSITORY_URI:$IMAGE_TAG
+      - echo Docker image pushed successfully!
